@@ -37,7 +37,7 @@ By using a consistent path like `/media-library`, you can:
 ## 🧪 Requirements
 
 - Bash
-- `realpath`, `cut`, `grep`, `flatpak` (depending on use case)
+- `cut`, `grep`, `flatpak` (depending on use case)
 - Appropriate permissions (e.g. `sudo` access for Flatpak overrides)
 
 ## 📄 License & Project Information

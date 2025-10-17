@@ -2,9 +2,13 @@
 
 # (c) Philipp Meder, 2025, v1.0.0
 
-# Step 1: Get the path to the media library
+# Set variables (FLATPAK_APP_ID is only used when there is no comman 'jellyfin')
 DEFAULT_PATH="/media/$USER/"
+JELLYFIN_DATA="/media-library/jellyfin_server/data"
+JELLYFIN_CONFIG="/media-library/jellyfin_server/config"
+FLATPAK_APP_ID="org.jellyfin.JellyfinServer"
 
+# Step 1: Get the path to the media library
 echo "Insert path to media library (server data will be stored there) (e.g. /media/USERNAME/m1t):"
 read -r -e -i "$DEFAULT_PATH" LIBRARY
 
@@ -44,9 +48,7 @@ if [ ! -d /media-library ]; then
     exit 1
 fi
 
-# Step 3: Set the path to the jellyfin server data
-JELLYFIN_DATA="/media-library/jellyfin_server/data"
-JELLYFIN_CONFIG=/media-library/jellyfin_server/config
+# Step 3: Create folders for the jellyfin server data if necessary
 mkdir -p "$JELLYFIN_DATA"
 mkdir -p "$JELLYFIN_CONFIG"
 
@@ -54,23 +56,21 @@ mkdir -p "$JELLYFIN_CONFIG"
 
 # Define function to check if a flatpack override is necessary
 function needs_override() {
-    local target_path
-    target_path=$(realpath -m "$1")
+    local target_path="$1"
 
-    # Get current overrides, normalize them
+    # Get current overrides
     local overrides=""
     if [[ "$INSTALL_PATH" == /var/lib/flatpak/* ]]; then
-        overrides=$(flatpak override --show --system "$APP_ID" 2>/dev/null | grep "^filesystems=" | cut -d= -f2 | tr ';' '\n')
+        overrides=$(flatpak override --show --system "$FLATPAK_APP_ID" 2>/dev/null | grep "^filesystems=" | cut -d= -f2 | tr ';' '\n')
     else
-        overrides=$(flatpak override --show "$APP_ID" 2>/dev/null | grep "^filesystems=" | cut -d= -f2 | tr ';' '\n')
+        overrides=$(flatpak override --show "$FLATPAK_APP_ID" 2>/dev/null | grep "^filesystems=" | cut -d= -f2 | tr ';' '\n')
     fi
 
+    # Check for exact match
     if [[ -n "$overrides" ]]; then
         while IFS= read -r this_override; do
             [[ -z "$this_override" ]] && continue
-            local override_path
-            override_path=$(realpath -m "$this_override") || continue
-            if [[ "$target_path" == "$override_path" || "$target_path" == "$override_path/"* ]]; then
+            if [[ "$target_path" == "$this_override" ]]; then
                 return 1  # override NOT needed
             fi
         done <<< "$overrides"
@@ -86,26 +86,25 @@ if command -v jellyfin &> /dev/null; then
     jellyfin --datadir "$JELLYFIN_DATA" --configdir "$JELLYFIN_CONFIG"
 elif command -v flatpak &> /dev/null; then
     # If the "jellyfin" command is not available, but flatpak is, check if a flatpak version of jellyfin is available
-    APP_ID="org.jellyfin.JellyfinServer"
-    if ! flatpak info "$APP_ID" &> /dev/null; then
+    if ! flatpak info "$FLATPAK_APP_ID" &> /dev/null; then
         echo "Jellyfin is neither available as a command nor installed as a flatpak."
         exit 1
     fi
 
     # Flatpak is sandboxed, so the access to the library has to be granted
-    # Access to LIBRARY is enough, but this way we support external jellyfin locations
     REQUIRED_FILESYSTEMS=(
         "$LIBRARY"
-        "$JELLYFIN_DATA"
-        "$JELLYFIN_CONFIG"
+        "/media-library"
+        # "$JELLYFIN_DATA"
+        # "$JELLYFIN_CONFIG"
     )
-    INSTALL_PATH=$(flatpak info --show-location "$APP_ID")
+    INSTALL_PATH=$(flatpak info --show-location "$FLATPAK_APP_ID")
     if [[ "$INSTALL_PATH" == /var/lib/flatpak/* ]]; then
         echo "Setting flatpak overrides using sudo (system-wide installation)..."
         for required_path in "${REQUIRED_FILESYSTEMS[@]}"; do
             if needs_override "$required_path"; then
                 echo "Adding override: $required_path"
-                sudo flatpak override --system "$APP_ID" --filesystem="$required_path"
+                sudo flatpak override --system "$FLATPAK_APP_ID" --filesystem="$required_path"
             else
                 echo "Override already exists: $required_path"
             fi
@@ -115,7 +114,7 @@ elif command -v flatpak &> /dev/null; then
         for required_path in "${REQUIRED_FILESYSTEMS[@]}"; do
             if needs_override "$required_path"; then
                 echo "Adding override: $required_path"
-                flatpak override "$APP_ID" --filesystem="$required_path"
+                flatpak override "$FLATPAK_APP_ID" --filesystem="$required_path"
             else
                 echo "Override already exists: $required_path"
             fi
@@ -125,7 +124,7 @@ elif command -v flatpak &> /dev/null; then
     # Start and run the server
     echo
     echo "Starting jellyfin (via flatpak)..."
-    flatpak run "$APP_ID" --datadir "$JELLYFIN_DATA" --configdir "$JELLYFIN_CONFIG"
+    flatpak run "$FLATPAK_APP_ID" --datadir "$JELLYFIN_DATA" --configdir "$JELLYFIN_CONFIG"
 else
     echo "Jellyfin is not available, neither is flatpak."
     exit 1
